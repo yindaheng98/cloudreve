@@ -47,6 +47,26 @@ func (m *manager) Thumbnail(ctx context.Context, uri *fs.URI) (entitysource.Enti
 			return nil, fmt.Errorf("failed to get entity source: %w", err)
 		}
 
+		if thumbSource.IsLocal() {
+			if _, err := os.Stat(thumbSource.LocalPath(ctx)); errors.Is(err, os.ErrNotExist) {
+				latest := file.PrimaryEntity()
+				if latest == nil || latest.ID() == 0 {
+					return nil, fmt.Errorf("failed to get latest version")
+				}
+
+				thumbEntity, err = m.SubmitAndAwaitThumbnailTask(ctx, uri, file.Ext(), latest)
+				if err != nil {
+					return nil, fmt.Errorf("failed to repair thumb: %w", err)
+				}
+
+				_ = thumbSource.Close()
+				thumbSource, err = m.GetEntitySource(ctx, 0, fs.WithEntity(thumbEntity))
+				if err != nil {
+					return nil, fmt.Errorf("failed to get repaired entity source: %w", err)
+				}
+			}
+		}
+
 		thumbSource.Apply(entitysource.WithDisplayName(file.DisplayName() + ".jpg"))
 		return thumbSource, nil
 	}
